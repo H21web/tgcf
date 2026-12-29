@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Union
@@ -204,8 +205,65 @@ def get_env_var(name: str, optional: bool = False) -> str:
     return var
 
 
+_dialogs_warmed = False
+
+
+def _normalize_peer(peer):
+    """Accept -100..., bare channel ids, numeric strings and t.me/c links."""
+    if isinstance(peer, str):
+        text = peer.strip()
+        match = re.search(r"t\.me/c/(\d+)", text)
+        if match:
+            return -1000000000000 - int(match.group(1))
+        if re.fullmatch(r"-?\d+", text):
+            return int(text)
+        return text
+    return peer
+
+
 async def get_id(client: TelegramClient, peer):
-    return await client.get_peer_id(peer)
+    """Resolve a peer to its marked id.
+
+    A bare -100... channel id fails with "Cannot find any entity" when the
+    session's entity cache is empty (fresh StringSession), even if the
+    account is a member. Warm the cache from the account's dialogs once,
+    then retry via PeerChannel so private channels resolve.
+    """
+    global _dialogs_warmed
+    peer = _normalize_peer(peer)
+    try:
+        return await client.get_peer_id(peer)
+    except Exception:
+        if not isinstance(peer, int):
+            raise
+    from telethon.tl.types import PeerChannel, PeerChat
+
+    candidates = []
+    if peer <= -1000000000000:
+        candidates.append(PeerChannel(-peer - 1000000000000))
+    elif peer < 0:
+        candidates.append(PeerChat(-peer))
+    for candidate in candidates:
+        try:
+            return await client.get_peer_id(candidate)
+        except Exception:
+            pass
+    if not _dialogs_warmed:
+        _dialogs_warmed = True
+        try:
+            await client.get_dialogs()
+        except Exception as err:
+            logging.warning(f"Could not load dialogs to resolve peers: {err}")
+    for candidate in [peer, *candidates]:
+        try:
+            return await client.get_peer_id(candidate)
+        except Exception:
+            continue
+    raise ValueError(
+        f"Cannot find any entity corresponding to {peer!r}. "
+        "Make sure the logged-in Telegram account is a member of this "
+        "channel/group (bots must be added to it)."
+    )
 
 
 async def load_from_to(
