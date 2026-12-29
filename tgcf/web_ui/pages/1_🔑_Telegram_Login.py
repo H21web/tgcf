@@ -1,21 +1,28 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 import streamlit as st
 
 from tgcf.config import CONFIG, read_config, write_config
 from tgcf.web_ui.password import check_password
-from tgcf.web_ui.utils import hide_st, switch_theme
+from tgcf.web_ui.utils import set_page_config_once, hide_st, switch_theme
 
 CONFIG = read_config()
 
-st.set_page_config(
-    page_title="Telegram Login",
-    page_icon="🔑",
-)
+set_page_config_once(st, "Telegram Login", "🔑")
 hide_st(st)
 switch_theme(st,CONFIG)
 if check_password(st):
-    CONFIG.login.API_ID = int(
-        st.text_input("API ID", value=str(CONFIG.login.API_ID), type="password")
-    )
+    api_id_text = st.text_input(
+        "API ID", value=str(CONFIG.login.API_ID or ""), type="password"
+    ).strip()
+    try:
+        CONFIG.login.API_ID = int(api_id_text) if api_id_text else 0
+    except ValueError:
+        st.error("API ID must be a number.")
+        CONFIG.login.API_ID = 0
     CONFIG.login.API_HASH = st.text_input(
         "API HASH", value=CONFIG.login.API_HASH, type="password"
     )
@@ -58,3 +65,4 @@ if check_password(st):
 
     if st.button("Save"):
         write_config(CONFIG)
+        st.success("Saved.")

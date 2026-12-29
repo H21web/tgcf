@@ -3,59 +3,73 @@
 Contains all the first-party tgcf plugins.
 """
 
-
 import inspect
 import logging
-from enum import Enum
+import os
+import shutil
+import tempfile
 from importlib import import_module
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from telethon.tl.custom.message import Message
 
-from tgcf.config import CONFIG
-from tgcf.plugin_models import FileType, ASYNC_PLUGIN_IDS
-from tgcf.utils import cleanup, stamp
-
-PLUGINS = CONFIG.plugins
+from tgcf import config as config_module
+from tgcf.plugin_models import ASYNC_PLUGIN_IDS, FileType
+from tgcf.utils import cleanup
 
 
 class TgcfMessage:
     def __init__(self, message: Message) -> None:
         self.message = message
-        self.text = self.message.text
-        self.raw_text = self.message.raw_text
-        self.sender_id = self.message.sender_id
+        self.text = message.text or ""
+        self.raw_text = message.raw_text or ""
+        self.sender_id = message.sender_id
         self.file_type = self.guess_file_type()
-        self.new_file = None
+        self.new_file: Optional[str] = None
         self.cleanup = False
         self.reply_to = None
-        self.client = self.message.client
+        self.client = message.client
+        self.file: Optional[str] = None
+        self._temp_dir: Optional[str] = None
 
     async def get_file(self) -> str:
-        """Downloads the file in the message and returns the path where its saved."""
+        """Download the file into a private temp dir and return its path."""
         if self.file_type == FileType.NOFILE:
             raise FileNotFoundError("No file exists in this message.")
-        self.file = stamp(await self.message.download_media(""), self.sender_id)
+        if self.file and os.path.exists(self.file):
+            return self.file
+        self._temp_dir = tempfile.mkdtemp(prefix="tgcf-")
+        downloaded = await self.message.download_media(self._temp_dir)
+        if not downloaded:
+            raise FileNotFoundError("Telegram returned no file to download.")
+        self.file = downloaded
         return self.file
 
     def guess_file_type(self) -> FileType:
-        for i in FileType:
-            if i == FileType.NOFILE:
-                return i
-            obj = getattr(self.message, i.value)
-            if obj:
-                return i
+        for file_type in FileType:
+            if file_type == FileType.NOFILE:
+                return file_type
+            try:
+                if getattr(self.message, file_type.value, None):
+                    return file_type
+            except Exception:
+                continue
+        return FileType.NOFILE
 
     def clear(self) -> None:
         if self.new_file and self.cleanup:
             cleanup(self.new_file)
             self.new_file = None
+        if self._temp_dir:
+            shutil.rmtree(self._temp_dir, ignore_errors=True)
+            self._temp_dir = None
+            self.file = None
 
 
 class TgcfPlugin:
     id_ = "plugin"
 
-    def __init__(self, data: Dict[str, Any]) -> None:  # TODO data type has changed
+    def __init__(self, data: Dict[str, Any]) -> None:
         self.data = data
 
     async def __ainit__(self) -> None:
@@ -67,70 +81,82 @@ class TgcfPlugin:
 
 
 def load_plugins() -> Dict[str, TgcfPlugin]:
-    """Load the plugins specified in config."""
-    _plugins = {}
-    for item in PLUGINS:
-        plugin_id = item[0]
-        if item[1].check == False:
+    """Load the plugins enabled in config. A broken plugin is skipped,
+    never fatal."""
+    loaded: Dict[str, TgcfPlugin] = {}
+    for plugin_id, plugin_config in config_module.CONFIG.plugins:
+        if not plugin_config.check:
             continue
-
-        plugin_class_name = f"Tgcf{plugin_id.title()}"
-
-        try:  # try to load first party plugin
-            plugin_module = import_module("tgcf.plugins." + plugin_id)
-        except ModuleNotFoundError:
-            logging.error(
-                f"{plugin_id} is not a first party plugin. Third party plugins are not supported."
-            )
-        else:
-            logging.info(f"First party plugin {plugin_id} loaded!")
-
         try:
-            plugin_class = getattr(plugin_module, plugin_class_name)
-            if not issubclass(plugin_class, TgcfPlugin):
-                logging.error(
-                    f"Plugin class {plugin_class_name} does not inherit TgcfPlugin"
-                )
-                continue
-            plugin: TgcfPlugin = plugin_class(item[1])
-            if not plugin.id_ == plugin_id:
-                logging.error(f"Plugin id for {plugin_id} does not match expected id.")
-                continue
-        except AttributeError:
-            logging.error(f"Found plugin {plugin_id}, but plugin class not found.")
-        else:
-            logging.info(f"Loaded plugin {plugin_id}")
-            _plugins.update({plugin.id_: plugin})
-    return _plugins
+            plugin_module = import_module("tgcf.plugins." + plugin_id)
+        except Exception as err:
+            logging.error(f"Could not load plugin {plugin_id}: {err}")
+            continue
+        plugin_class = getattr(plugin_module, f"Tgcf{plugin_id.title()}", None)
+        if plugin_class is None or not (
+            inspect.isclass(plugin_class) and issubclass(plugin_class, TgcfPlugin)
+        ):
+            logging.error(f"Plugin {plugin_id} has no valid plugin class.")
+            continue
+        try:
+            plugin = plugin_class(plugin_config)
+        except Exception as err:
+            logging.error(f"Could not initialise plugin {plugin_id}: {err}")
+            continue
+        if plugin.id_ != plugin_id:
+            logging.error(f"Plugin id for {plugin_id} does not match expected id.")
+            continue
+        logging.info(f"Loaded plugin {plugin_id}")
+        loaded[plugin.id_] = plugin
+    return loaded
+
+
+plugins: Dict[str, TgcfPlugin] = {}
+_async_loaded = False
+_loaded = False
+
+
+def reload_plugins() -> Dict[str, TgcfPlugin]:
+    """(Re)load plugins from the current config. Called on every
+    (re)connect so config changes apply without a manual restart."""
+    global plugins, _async_loaded, _loaded
+    plugins = load_plugins()
+    _async_loaded = False
+    _loaded = True
+    return plugins
 
 
 async def load_async_plugins() -> None:
-    """Load async plugins specified plugin_models."""
-    if plugins:
-        for id in ASYNC_PLUGIN_IDS:
-            if id in plugins:
-                await plugins[id].__ainit__()
-                logging.info(f"Plugin {id} asynchronously loaded")
+    """Load async plugins defined in plugin_models (once per reload)."""
+    global _async_loaded
+    if _async_loaded:
+        return
+    if not _loaded:
+        reload_plugins()
+    for plugin_id in ASYNC_PLUGIN_IDS:
+        if plugin_id in plugins:
+            await plugins[plugin_id].__ainit__()
+            logging.info(f"Plugin {plugin_id} asynchronously loaded")
+    _async_loaded = True
 
 
-async def apply_plugins(message: Message) -> TgcfMessage:
-    """Apply all loaded plugins to a message."""
+async def apply_plugins(message: Message) -> Optional[TgcfMessage]:
+    """Apply all loaded plugins. A failing plugin is skipped; only a
+    plugin returning None (e.g. filter) drops the message."""
+    if not _loaded:
+        reload_plugins()
     tm = TgcfMessage(message)
-
-    for _id, plugin in plugins.items():
+    for plugin_id, plugin in plugins.items():
         try:
             if inspect.iscoroutinefunction(plugin.modify):
-                ntm = await plugin.modify(tm)
+                new_tm = await plugin.modify(tm)
             else:
-                ntm = plugin.modify(tm)
+                new_tm = plugin.modify(tm)
         except Exception as err:
-            logging.error(f"Failed to apply plugin {_id}. \n {err} ")
-        else:
-            logging.info(f"Applied plugin {_id}")
-            if not ntm:
-                tm.clear()
-                return None
+            logging.error(f"Failed to apply plugin {plugin_id}: {err}")
+            continue
+        if new_tm is None:
+            tm.clear()
+            return None
+        tm = new_tm
     return tm
-
-
-plugins = load_plugins()

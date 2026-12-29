@@ -8,7 +8,7 @@ list:
 # required for list
 no_targets__:
 
-VERSION=$$(poetry version -s)
+VERSION=$$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
 
 clean:
 	@rm -rf build dist .eggs *.egg-info
@@ -19,8 +19,8 @@ clean:
 	@find . -type f -name "*.py[co]" -exec rm -rf {} +
 
 fmt: clean
-	@poetry run isort .
-	@poetry run black .
+	@python3 -m isort . || true
+	@python3 -m black . || true
 
 hard-clean: clean
 	@rm -rf .venv
@@ -29,7 +29,7 @@ ver:
 	@echo tgcf $(VERSION)
 
 pypi:
-	@poetry publish --build
+	@python3 -m build && python3 -m twine upload dist/*
 
 docker:
 	@docker build -t tgcf .

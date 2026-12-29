@@ -11,7 +11,6 @@ tgcf_external.py
 t.yml
 test.py
 tgcf.config.json
-*.txt
 todo
 *.ipynb
 
@@ -155,3 +154,23 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# tgcf runtime / secrets (never commit)
+.env
+.streamlit/secrets.toml
+tgcf.config.json
+tgcf.config.redacted.json
+logs.txt
+logs.txt.*
+old_logs.txt
+.tgcf.pid
+.tgcf.lock
+.tgcf-config-*.tmp
+*.session
+*.session-journal
+image.png
+tgcf-probe-*
+probe_*.bin
+info_*.bin
+!requirements.txt
+!packages.txt

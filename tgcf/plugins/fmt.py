@@ -2,7 +2,6 @@ import logging
 from enum import Enum
 from typing import Any, Dict
 
-from pydantic import BaseModel  # pylint: disable=no-name-in-module
 
 from tgcf.plugin_models import STYLE_CODES, Format, Style
 from tgcf.plugins import TgcfMessage, TgcfPlugin
@@ -13,7 +12,6 @@ class TgcfFmt(TgcfPlugin):
 
     def __init__(self, data) -> None:
         self.format = data
-        logging.info(self.format)
 
     def modify(self, tm: TgcfMessage) -> TgcfMessage:
         if self.format.style is Style.PRESERVE:

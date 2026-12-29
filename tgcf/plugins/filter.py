@@ -1,7 +1,6 @@
 import logging
 from typing import Any, Dict, List
 
-from pydantic import BaseModel  # pylint: disable=no-name-in-module
 
 from tgcf.plugin_models import FileType, Filters, TextFilter
 from tgcf.plugins import TgcfMessage, TgcfPlugin
@@ -14,7 +13,6 @@ class TgcfFilter(TgcfPlugin):
     def __init__(self, data) -> None:
         self.filters = data
         self.case_correct()
-        logging.info(self.filters)
 
     def case_correct(self) -> None:
         textf: TextFilter = self.filters.text
@@ -36,7 +34,7 @@ class TgcfFilter(TgcfPlugin):
     def text_safe(self, tm: TgcfMessage) -> bool:
         flist = self.filters.text
 
-        text = tm.text
+        text = tm.text or ""
         if not flist.case_sensitive:
             text = text.lower()
         if not text and flist.whitelist == []:

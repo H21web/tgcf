@@ -162,3 +162,13 @@ to get started.
 
 If you are not a developer, you may also contribute financially to
 incentivise the development of any custom feature you need.
+
+## Streamlit Cloud / headless worker
+
+See [DEPLOY.md](DEPLOY.md) for exact Streamlit Community Cloud settings
+(main file `streamlit_app.py`, `PASSWORD` + `MONGO_CON_STR` secrets,
+autostart-on-wake behaviour) and for running tgcf as an always-live
+headless background worker (`tgcf --loud live` / `Dockerfile.worker`)
+on Voroa, Render, Koyeb, alwaysdata or a VPS. The MediaInfo plugin
+(Plugins page, off by default) appends quality/codec/duration/audio/
+subtitle info to forwarded video captions.

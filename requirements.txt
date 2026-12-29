@@ -1,0 +1,14 @@
+# Streamlit Community Cloud installs from this file.
+# Keep in sync with pyproject.toml dependencies.
+Telethon>=1.36,<2
+streamlit>=1.40,<2
+pydantic>=2.7,<3
+typer>=0.12,<1
+rich>=13,<15
+python-dotenv>=1,<2
+PyYAML>=6,<7
+pymongo>=4.6,<5
+requests>=2.32,<3
+# Optional in pyproject, included here so OCR/watermark work on Streamlit:
+pytesseract>=0.3.10
+watermark.py>=0.0.3

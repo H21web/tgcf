@@ -1,47 +1,50 @@
-import os
-import signal
-import subprocess
-import time
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import streamlit as st
 
-from tgcf.config import CONFIG, read_config, write_config
-from tgcf.web_ui.password import check_password
-from tgcf.web_ui.utils import hide_st, switch_theme
+from tgcf.config import read_config, write_config
+from tgcf.process_manager import (
+    get_running_pid,
+    is_configured,
+    maybe_autostart,
+    start_process,
+    stop_process,
+    tail_logs,
+)
+from tgcf.web_ui.password import check_password, password_configured
+from tgcf.web_ui.utils import child_env, hide_st, set_page_config_once, switch_theme
 
 CONFIG = read_config()
 
-
-def termination():
-    st.code("process terminated!")
-    os.rename("logs.txt", "old_logs.txt")
-    with open("old_logs.txt", "r") as f:
-        st.download_button(
-            "Download last logs", data=f.read(), file_name="tgcf_logs.txt"
-        )
-
-    CONFIG = read_config()
-    CONFIG.pid = 0
-    write_config(CONFIG)
-    st.button("Refresh page")
-
-
-st.set_page_config(
-    page_title="Run",
-    page_icon="🏃",
-)
+set_page_config_once(st, "Run", "🏃")
 hide_st(st)
-switch_theme(st,CONFIG)
+switch_theme(st, CONFIG)
+
+if password_configured():
+    maybe_autostart(CONFIG, write_config, extra_env=child_env())
+
 if check_password(st):
-    with st.expander("Configure Run"):
+    with st.expander("Configure Run", expanded=True):
         CONFIG.show_forwarded_from = st.checkbox(
-            "Show 'Forwarded from'", value=CONFIG.show_forwarded_from
+            "Show 'Forwarded from' (plugin text changes like mediainfo/caption "
+            "cannot apply in this mode)",
+            value=CONFIG.show_forwarded_from,
+        )
+        CONFIG.autostart = st.checkbox(
+            "Autostart live forwarding when the app wakes / page loads",
+            value=CONFIG.autostart,
+            help="Recommended on Streamlit Cloud: after the app sleeps, "
+            "opening it again restarts forwarding automatically.",
         )
         mode = st.radio("Choose mode", ["live", "past"], index=CONFIG.mode)
         if mode == "past":
             CONFIG.mode = 1
             st.warning(
-                "Only User Account can be used in Past mode. Telegram does not allow bot account to go through history of a chat!"
+                "Only a user account can be used in past mode. Past mode "
+                "never autostarts."
             )
             CONFIG.past.delay = st.slider(
                 "Delay in seconds", 0, 100, value=CONFIG.past.delay
@@ -51,69 +54,59 @@ if check_password(st):
             CONFIG.live.delete_sync = st.checkbox(
                 "Sync when a message is deleted", value=CONFIG.live.delete_sync
             )
-
+            CONFIG.live.sequential_updates = st.checkbox(
+                "Enforce sequential updates (slower, strict order)",
+                value=CONFIG.live.sequential_updates,
+            )
         if st.button("Save"):
             write_config(CONFIG)
+            st.success("Saved.")
 
-    check = False
-
-    if CONFIG.pid == 0:
-        check = st.button("Run", type="primary")
-
-    if CONFIG.pid != 0:
-        st.warning(
-            "You must click stop and then re-run tgcf to apply changes in config."
-        )
-        # check if process is running using pid
-        try:
-            os.kill(CONFIG.pid, signal.SIGCONT)
-        except Exception as err:
-            st.code("The process has stopped.")
-            st.code(err)
-            CONFIG.pid = 0
+    running_pid = get_running_pid(CONFIG)
+    if running_pid:
+        CONFIG.pid = running_pid
+        st.success(f"🟢 Forwarding is running (PID {running_pid}).")
+        st.warning("Stop and re-run tgcf to apply config changes immediately "
+                   "(reconnects also pick up new config automatically).")
+        if st.button("Stop", type="primary"):
+            # Manual stop also turns autostart off, otherwise the next
+            # page load would immediately restart forwarding.
+            CONFIG.autostart = False
+            ok, message = stop_process(CONFIG)
             write_config(CONFIG)
-            time.sleep(1)
-            st.experimental_rerun()
-
-        stop = st.button("Stop", type="primary")
-        if stop:
-            try:
-                os.kill(CONFIG.pid, signal.SIGSTOP)
-            except Exception as err:
-                st.code(err)
-
-                CONFIG.pid = 0
-                write_config(CONFIG)
-                st.button("Refresh Page")
-
-            else:
-                termination()
-
-    if check:
-        with open("logs.txt", "w") as logs:
-            process = subprocess.Popen(
-                ["tgcf", "--loud", mode],
-                stdout=logs,
-                stderr=subprocess.STDOUT,
+            st.info(f"Stopped ({message}). Autostart turned off; "
+                    "press Run or re-enable autostart to resume.")
+            st.rerun()
+    else:
+        if CONFIG.pid:
+            CONFIG.pid = 0
+            CONFIG.was_running = False
+            write_config(CONFIG)
+        st.info("⚪ Forwarding is not running.")
+        if not is_configured(CONFIG):
+            st.warning(
+                "Login or connections are not configured yet. Set them up in "
+                "Telegram Login and Connections first."
             )
-        CONFIG.pid = process.pid
-        write_config(CONFIG)
-        time.sleep(2)
+        if st.button("Run", type="primary"):
+            CONFIG.autostart = True
+            write_config(CONFIG)
+            pid, message = start_process(CONFIG, mode, extra_env=child_env())
+            write_config(CONFIG)
+            if pid:
+                st.success(f"Started (PID {pid}).")
+            else:
+                st.error(f"Could not start: {message}")
+            st.rerun()
 
-        st.experimental_rerun()
-
-    try:
-        lines = st.slider(
-            "Lines of logs to show", min_value=100, max_value=1000, step=100
-        )
-        temp_logs = "logs_n_lines.txt"
-        os.system(f"rm {temp_logs}")
-        with open("logs.txt", "r") as file:
-            pass
-
-        os.system(f"tail -n {lines} logs.txt >> {temp_logs}")
-        with open(temp_logs, "r") as file:
-            st.code(file.read())
-    except FileNotFoundError as err:
-        st.write("No present logs found")
-    st.button("Load more logs")
+    st.subheader("Logs")
+    lines = st.slider("Lines of logs to show", min_value=50, max_value=1000,
+                      value=200, step=50)
+    logs = tail_logs(lines=lines)
+    if logs:
+        st.code(logs)
+        st.download_button("Download logs", data=logs, file_name="tgcf_logs.txt")
+    else:
+        st.write("No logs yet.")
+    if st.button("Refresh logs"):
+        st.rerun()

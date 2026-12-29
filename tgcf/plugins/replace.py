@@ -1,7 +1,6 @@
 import logging
 from typing import Any, Dict
 
-from pydantic import BaseModel  # pylint: disable=no-name-in-module
 
 from tgcf.plugin_models import Replace
 from tgcf.plugins import TgcfMessage, TgcfPlugin
@@ -13,7 +12,6 @@ class TgcfReplace(TgcfPlugin):
 
     def __init__(self, data):
         self.replace = data
-        logging.info(self.replace)
 
     def modify(self, tm: TgcfMessage) -> TgcfMessage:
         msg_text: str = tm.text

@@ -1,15 +1,17 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 import streamlit as st
 
 from tgcf.config import CONFIG, read_config, write_config
 from tgcf.web_ui.password import check_password
-from tgcf.web_ui.utils import get_list, get_string, hide_st, switch_theme
+from tgcf.web_ui.utils import set_page_config_once, get_list, get_string, hide_st, switch_theme
 
 CONFIG = read_config()
 
-st.set_page_config(
-    page_title="Admins",
-    page_icon="⭐",
-)
+set_page_config_once(st, "Admins", "⭐")
 hide_st(st)
 switch_theme(st,CONFIG)
 if check_password(st):
@@ -19,3 +21,4 @@ if check_password(st):
 
     if st.button("Save"):
         write_config(CONFIG)
+        st.success("Saved.")

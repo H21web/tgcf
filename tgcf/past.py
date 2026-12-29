@@ -6,7 +6,6 @@
 
 import asyncio
 import logging
-import time
 
 from telethon import TelegramClient
 from telethon.errors.rpcerrorlist import FloodWaitError
@@ -66,16 +65,21 @@ async def forward_job() -> None:
                         )
                         r_event_uid = st.EventUid(r_event)
                     for d in dest:
+                        tm.reply_to = None
                         if message.is_reply and r_event_uid in st.stored:
                             tm.reply_to = st.stored.get(r_event_uid).get(d)
-                        fwded_msg = await send_message(d, tm)
-                        st.stored[event_uid].update({d: fwded_msg.id})
+                        try:
+                            fwded_msg = await send_message(d, tm)
+                        except Exception as err:
+                            logging.error(f"Could not forward to {d}: {err}")
+                            continue
+                        st.stored[event_uid].update({d: fwded_msg})
                     tm.clear()
                     last_id = message.id
                     logging.info(f"forwarding message with id = {last_id}")
                     forward.offset = last_id
                     write_config(CONFIG, persist=False)
-                    time.sleep(CONFIG.past.delay)
+                    await asyncio.sleep(CONFIG.past.delay)
                     logging.info(f"slept for {CONFIG.past.delay} seconds")
 
                 except FloodWaitError as fwe:

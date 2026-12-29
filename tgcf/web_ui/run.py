@@ -1,15 +1,30 @@
-import os
-from importlib import resources
+"""``tgcf-web`` entrypoint: launch the Streamlit UI (no shell)."""
 
-import tgcf.web_ui as wu
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 from tgcf.config import CONFIG
 
-package_dir = resources.path(package=wu, resource="").__enter__()
+PACKAGE_DIR = Path(__file__).resolve().parent
+
 
 def main():
-    print(package_dir)
-    path = os.path.join(package_dir, "0_👋_Hello.py")
-    os.environ["STREAMLIT_THEME_BASE"] = CONFIG.theme
-    os.environ["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] = "false"
-    os.environ["STREAMLIT_SERVER_HEADLESS"] = "true"
-    os.system(f"streamlit run {path}")
+    path = PACKAGE_DIR / "0_👋_Hello.py"
+    env = dict(os.environ)
+    env["STREAMLIT_THEME_BASE"] = CONFIG.theme
+    env["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] = "false"
+    env["STREAMLIT_SERVER_HEADLESS"] = "true"
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "streamlit", "run", str(path)],
+            env=env,
+            check=False,
+        )
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

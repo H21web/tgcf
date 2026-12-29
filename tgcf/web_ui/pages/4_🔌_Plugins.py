@@ -1,4 +1,9 @@
-import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+import shutil
 
 import streamlit as st
 import yaml
@@ -6,14 +11,11 @@ import yaml
 from tgcf.config import CONFIG, read_config, write_config
 from tgcf.plugin_models import FileType, Replace, Style
 from tgcf.web_ui.password import check_password
-from tgcf.web_ui.utils import get_list, get_string, hide_st, switch_theme
+from tgcf.web_ui.utils import set_page_config_once, get_list, get_string, hide_st, switch_theme
 
 CONFIG = read_config()
 
-st.set_page_config(
-    page_title="Plugins",
-    page_icon="🔌",
-)
+set_page_config_once(st, "Plugins", "🔌")
 
 hide_st(st)
 switch_theme(st,CONFIG)
@@ -65,10 +67,10 @@ if check_password(st):
         flist = [item.value for item in FileType]
         with files_tab:
             CONFIG.plugins.filter.files.whitelist = st.multiselect(
-                "Files Whitelist", flist, default=CONFIG.plugins.filter.files.whitelist
+                "Files Whitelist", flist, default=[f.value for f in CONFIG.plugins.filter.files.whitelist]
             )
             CONFIG.plugins.filter.files.blacklist = st.multiselect(
-                "Files Blacklist", flist, default=CONFIG.plugins.filter.files.blacklist
+                "Files Blacklist", flist, default=[f.value for f in CONFIG.plugins.filter.files.blacklist]
             )
 
     with st.expander("Format"):
@@ -80,11 +82,11 @@ if check_password(st):
         )
         style_list = [item.value for item in Style]
         CONFIG.plugins.fmt.style = st.selectbox(
-            "Format", style_list, index=style_list.index(CONFIG.plugins.fmt.style)
+            "Format", style_list, index=style_list.index(CONFIG.plugins.fmt.style.value)
         )
 
     with st.expander("Watermark"):
-        if os.system("ffmpeg -version >> /dev/null 2>&1") != 0:
+        if shutil.which("ffmpeg") is None:
             st.warning(
                 "Could not find `ffmpeg`. Make sure to have `ffmpeg` installed in server to use this plugin."
             )
@@ -94,12 +96,19 @@ if check_password(st):
         )
         uploaded_file = st.file_uploader("Upload watermark image(png)", type=["png"])
         if uploaded_file is not None:
-            with open("image.png", "wb") as f:
-                f.write(uploaded_file.getbuffer())
+            data = uploaded_file.getvalue()
+            if len(data) > 5 * 1024 * 1024:
+                st.error("Watermark image too large (max 5 MB).")
+            elif not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                st.error("Uploaded file is not a valid PNG image.")
+            else:
+                with open("image.png", "wb") as f:
+                    f.write(data)
+                st.success("Watermark image saved.")
 
     with st.expander("OCR"):
         st.write("Optical Character Recognition.")
-        if os.system("tesseract --version >> /dev/null 2>&1") != 0:
+        if shutil.which("tesseract") is None:
             st.warning(
                 "Could not find `tesseract`. Make sure to have `tesseract` installed in server to use this plugin."
             )
@@ -125,6 +134,7 @@ if check_password(st):
             )  # validate and load yaml
             if not replace_dict:
                 replace_dict = {}
+            replace_dict = {str(k): str(v) for k, v in replace_dict.items()}
             temp = Replace(text=replace_dict)  # perform validation by pydantic
             del temp
         except Exception as err:
@@ -141,13 +151,40 @@ if check_password(st):
                 - Write every replacement in a new line.
                 - The original text then **a colon `:`** and then **a space** and then the new text.
                 - Its recommended to use **single quotes**. Quotes are must when your string contain spaces or special characters.
-                - Double quotes wont work if your regex has the character: `\` .
+                - Double quotes wont work if your regex has a backslash character.
                     ```
                     'orginal': 'new'
 
                     ```
                 - View [docs](https://github.com/aahnik/tgcf/wiki/Replace-Plugin) for advanced usage."""
             )
+
+
+    with st.expander("MediaInfo"):
+        CONFIG.plugins.mediainfo.check = st.checkbox(
+            "Use this plugin: mediainfo", value=CONFIG.plugins.mediainfo.check
+        )
+        st.write(
+            "Append video quality, codec, duration, audio and subtitle info "
+            "to the caption while forwarding. Only the first few MB of the "
+            "file are probed, so forwarding stays fast; if probing fails, "
+            "the message is forwarded unchanged. "
+            "Note: turn off 'Show Forwarded from' on the Run page, "
+            "otherwise captions cannot be modified."
+        )
+        if shutil.which("ffprobe") is None:
+            st.warning(
+                "Could not find `ffprobe`. Install `ffmpeg` on the server "
+                "(packages.txt on Streamlit Cloud) to use this plugin."
+            )
+        CONFIG.plugins.mediainfo.max_probe_mb = st.slider(
+            "Max probe size (MB)", 1, 16,
+            value=CONFIG.plugins.mediainfo.max_probe_mb,
+        )
+        CONFIG.plugins.mediainfo.timeout_seconds = st.slider(
+            "Probe timeout (seconds)", 3, 60,
+            value=CONFIG.plugins.mediainfo.timeout_seconds,
+        )
 
     with st.expander("Caption"):
         CONFIG.plugins.caption.check = st.checkbox(

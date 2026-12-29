@@ -4,6 +4,9 @@ The ultimate tool to automate custom telegram message forwarding.
 https://github.com/aahnik/tgcf
 """
 
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
-__version__ = version(__package__)
+try:
+    __version__ = version(__package__)
+except PackageNotFoundError:  # running from a source checkout (Streamlit)
+    __version__ = "1.2.0"

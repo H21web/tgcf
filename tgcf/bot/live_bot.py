@@ -135,11 +135,11 @@ def get_events():
     _ = get_command_prefix()
     logging.info(f"Command prefix is . for userbot and / for bot")
     command_events = {
-        "start": (start_command_handler, events.NewMessage(pattern=f"{_}start")),
-        "forward": (forward_command_handler, events.NewMessage(pattern=f"{_}forward")),
-        "remove": (remove_command_handler, events.NewMessage(pattern=f"{_}remove")),
-        "style": (style_command_handler, events.NewMessage(pattern=f"{_}style")),
-        "help": (help_command_handler, events.NewMessage(pattern=f"{_}help")),
+        "start": (start_command_handler, events.NewMessage(pattern=rf"^{_}start(?:\s|$)")),
+        "forward": (forward_command_handler, events.NewMessage(pattern=rf"^{_}forward(?:\s|$)")),
+        "remove": (remove_command_handler, events.NewMessage(pattern=rf"^{_}remove(?:\s|$)")),
+        "style": (style_command_handler, events.NewMessage(pattern=rf"^{_}style(?:\s|$)")),
+        "help": (help_command_handler, events.NewMessage(pattern=rf"^{_}help(?:\s|$)")),
     }
 
     return command_events
