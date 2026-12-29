@@ -78,7 +78,9 @@ async def forward_job() -> None:
                     last_id = message.id
                     logging.info(f"forwarding message with id = {last_id}")
                     forward.offset = last_id
-                    write_config(CONFIG, persist=False)
+                    # Persist so past mode resumes from this offset after a
+                    # restart/redeploy (MongoDB config included).
+                    write_config(CONFIG, persist=True)
                     await asyncio.sleep(CONFIG.past.delay)
                     logging.info(f"slept for {CONFIG.past.delay} seconds")
 
