@@ -120,6 +120,9 @@ class Config(_Model):
     autostart: bool = True
     # Whether forwarding was running (set by Run/Stop in the web UI).
     was_running: bool = False
+    # Last forwarding status, persisted so it survives Streamlit sleep
+    # (the local logs.txt does not).
+    last_status: str = ""
     live: LiveSettings = Field(default_factory=LiveSettings)
     past: PastSettings = Field(default_factory=PastSettings)
     plugins: PluginConfig = Field(default_factory=PluginConfig)

@@ -34,7 +34,7 @@ if check_password(st):
             value=CONFIG.show_forwarded_from,
         )
         CONFIG.autostart = st.checkbox(
-            "Autostart live forwarding when the app wakes / page loads",
+            "Autostart / resume forwarding when the app wakes / page loads",
             value=CONFIG.autostart,
             help="Recommended on Streamlit Cloud: after the app sleeps, "
             "opening it again restarts forwarding automatically.",
@@ -43,8 +43,9 @@ if check_password(st):
         if mode == "past":
             CONFIG.mode = 1
             st.warning(
-                "Only a user account can be used in past mode. Past mode "
-                "never autostarts."
+                "Only a user account can be used in past mode. If the app "
+                "sleeps while past forwarding is running, opening the app "
+                "again resumes it from the saved offset."
             )
             CONFIG.past.delay = st.slider(
                 "Delay in seconds", 0, 100, value=CONFIG.past.delay
@@ -79,8 +80,9 @@ if check_password(st):
             st.rerun()
     else:
         if CONFIG.pid:
+            # Process died (e.g. Streamlit slept). Keep was_running so
+            # autostart can resume past mode from the saved offset.
             CONFIG.pid = 0
-            CONFIG.was_running = False
             write_config(CONFIG)
         st.info("⚪ Forwarding is not running.")
         if not is_configured(CONFIG):
@@ -99,6 +101,15 @@ if check_password(st):
                 st.error(f"Could not start: {message}")
             st.rerun()
 
+    if CONFIG.last_status:
+        st.info(f"Last status (saved): {CONFIG.last_status}")
+    saved_offsets = [
+        f"{f.con_name or f.source}: offset {f.offset}"
+        for f in CONFIG.forwards if f.use_this
+    ]
+    if saved_offsets:
+        st.write("Saved offsets — " + " · ".join(saved_offsets))
+
     st.subheader("Logs")
     lines = st.slider("Lines of logs to show", min_value=50, max_value=1000,
                       value=200, step=50)
@@ -107,6 +118,7 @@ if check_password(st):
         st.code(logs)
         st.download_button("Download logs", data=logs, file_name="tgcf_logs.txt")
     else:
-        st.write("No logs yet.")
+        st.write("No local logs (they are lost when the app sleeps). "
+                     "Use Last status / saved offsets above.")
     if st.button("Refresh logs"):
         st.rerun()

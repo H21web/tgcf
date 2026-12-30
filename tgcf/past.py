@@ -78,6 +78,10 @@ async def forward_job() -> None:
                     last_id = message.id
                     logging.info(f"forwarding message with id = {last_id}")
                     forward.offset = last_id
+                    CONFIG.last_status = (
+                        f"past: forwarded message {last_id} "
+                        f"from {src} to {dest}"
+                    )
                     # Persist so past mode resumes from this offset after a
                     # restart/redeploy (MongoDB config included).
                     write_config(CONFIG, persist=True)
@@ -89,3 +93,9 @@ async def forward_job() -> None:
                     await asyncio.sleep(delay=fwe.seconds)
                 except Exception as err:
                     logging.exception(err)
+
+    # Reached the end of every forward: do not auto-resume on next wake.
+    CONFIG.was_running = False
+    CONFIG.last_status = "past: completed all forwards"
+    write_config(CONFIG, persist=True)
+    logging.info("Past forwarding completed")

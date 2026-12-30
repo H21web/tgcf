@@ -213,18 +213,21 @@ def stop_process(config, grace_seconds: float = 5.0) -> Tuple[bool, str]:
 def maybe_autostart(
     config, write_config, extra_env: Optional[Dict[str, str]] = None
 ) -> Tuple[Optional[int], str]:
-    """Ensure live forwarding is running when the web UI loads/wakes.
+    """Ensure forwarding is running when the web UI loads/wakes.
 
-    Only live mode auto-starts: re-running past mode on every wake would
-    re-forward chat history.
+    Live mode autostarts when enabled. Past mode resumes only if it was
+    running when the app slept/was killed (was_running), continuing from
+    the saved offset instead of re-forwarding history. A manual Stop or
+    a completed past run clears was_running.
     """
     if not getattr(config, "autostart", True):
         return None, "autostart disabled"
-    if config.mode != 0:
-        return None, "past mode does not autostart"
+    if config.mode == 1 and not getattr(config, "was_running", False):
+        return None, "past mode was not running"
     if not is_configured(config):
         return None, "not configured yet"
-    pid, message = start_process(config, "live", extra_env=extra_env)
+    mode = "past" if config.mode == 1 else "live"
+    pid, message = start_process(config, mode, extra_env=extra_env)
     if pid and message == "started":
         try:
             write_config(config)
